@@ -1,0 +1,215 @@
+import React, { useState, useEffect } from 'react';
+import { AppView, User, Assignment, UserRole, CosmeticCategory, AppSettings } from './types';
+import Dashboard from './components/Dashboard';
+import VocabGame from './components/VocabGame';
+import StoryTime from './components/StoryTime';
+import CreativeStudio from './components/CreativeStudio';
+import VoiceBuddy from './components/VoiceBuddy';
+import Shop from './components/Shop';
+import Leaderboard from './components/Leaderboard';
+import TeacherDashboard from './components/TeacherDashboard';
+import DirectriceDashboard from './components/DirectriceDashboard';
+import Login from './components/Login';
+import Entrance from './components/Entrance';
+import { BookOpen, Gamepad2, Mic, Palette, Star, ShoppingBag, Trophy, LogOut, ClipboardList, ShieldCheck, School } from 'lucide-react';
+
+const App: React.FC = () => {
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    const saved = localStorage.getItem('sa_user');
+    return saved ? JSON.parse(saved) : null;
+  });
+
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const saved = localStorage.getItem('sa_settings');
+    return saved ? JSON.parse(saved) : {
+      teacherCode: 'SA-PRO-2024',
+      groupCode: 'GRP-202',
+      directriceExists: false
+    };
+  });
+
+  const [currentView, setCurrentView] = useState<AppView>(currentUser ? AppView.DASHBOARD : AppView.ENTRANCE);
+  
+  const [assignments, setAssignments] = useState<Assignment[]>(() => {
+    const saved = localStorage.getItem('sa_assignments');
+    return saved ? JSON.parse(saved) : [
+      { id: '1', title: 'Les animaux de la forêt', description: 'Apprends 5 nouveaux mots dans le thème Animaux.', points: 50, completedBy: [], dueDate: '2024-06-01' },
+      { id: '2', title: 'Histoire de Pirate', description: 'Termine une aventure dans les Histoires Magiques.', points: 100, completedBy: [], dueDate: '2024-06-05' }
+    ];
+  });
+
+  useEffect(() => {
+    if (currentUser) {
+      localStorage.setItem('sa_user', JSON.stringify(currentUser));
+      if (currentUser.role === 'DIRECTRICE' && !settings.directriceExists) {
+        setSettings(prev => ({ ...prev, directriceExists: true }));
+      }
+    } else {
+      localStorage.removeItem('sa_user');
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    localStorage.setItem('sa_settings', JSON.stringify(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    localStorage.setItem('sa_assignments', JSON.stringify(assignments));
+  }, [assignments]);
+
+  const addPoints = (amount: number) => {
+    if (!currentUser || currentUser.role !== 'STUDENT') return;
+    const newPoints = currentUser.points + amount;
+    setCurrentUser({
+      ...currentUser,
+      points: newPoints,
+      level: Math.floor(newPoints / 100) + 1
+    });
+  };
+
+  const buyItem = (itemId: string, price: number) => {
+    if (!currentUser || currentUser.points < price || currentUser.ownedItems.includes(itemId)) return false;
+    setCurrentUser({
+      ...currentUser,
+      points: currentUser.points - price,
+      ownedItems: [...currentUser.ownedItems, itemId]
+    });
+    return true;
+  };
+
+  const equipItem = (category: CosmeticCategory, itemId: string) => {
+    if (!currentUser) return;
+    setCurrentUser({
+      ...currentUser,
+      equippedItems: { ...currentUser.equippedItems, [category]: currentUser.equippedItems[category] === itemId ? '' : itemId }
+    });
+  };
+
+  const completeAssignment = (id: string) => {
+    if (!currentUser || currentUser.role !== 'STUDENT') return;
+    if (assignments.find(a => a.id === id)?.completedBy.includes(currentUser.id)) return;
+
+    const assignment = assignments.find(a => a.id === id);
+    if (assignment) {
+      addPoints(assignment.points);
+      setAssignments(prev => prev.map(a => a.id === id ? { ...a, completedBy: [...a.completedBy, currentUser.id] } : a));
+    }
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setCurrentView(AppView.ENTRANCE);
+  };
+
+  const updateSettings = (newSettings: Partial<AppSettings>) => {
+    setSettings(prev => ({ ...prev, ...newSettings }));
+  };
+
+  const renderView = () => {
+    if (currentView === AppView.ENTRANCE) {
+      return <Entrance onEnter={() => setCurrentView(AppView.LOGIN)} />;
+    }
+
+    if (currentView === AppView.LOGIN) {
+      return (
+        <Login 
+          onLogin={(user) => { 
+            setCurrentUser(user); 
+            setCurrentView(user.role === 'DIRECTRICE' ? AppView.DIRECTRICE_DASHBOARD : AppView.DASHBOARD); 
+          }} 
+          settings={settings}
+        />
+      );
+    }
+
+    if (!currentUser) return null;
+
+    if (currentUser.role === 'DIRECTRICE') {
+      return (
+        <DirectriceDashboard 
+          settings={settings} 
+          onUpdateSettings={updateSettings} 
+          onLogout={handleLogout}
+        />
+      );
+    }
+
+    if (currentUser.role === 'TEACHER') {
+      return (
+        <TeacherDashboard 
+          assignments={assignments} 
+          setAssignments={setAssignments} 
+          onLogout={handleLogout}
+        />
+      );
+    }
+
+    switch (currentView) {
+      case AppView.VOCABULARY: return <VocabGame onEarnPoints={addPoints} />;
+      case AppView.STORYTELLER: return <StoryTime onEarnPoints={addPoints} />;
+      case AppView.CREATIVE: return <CreativeStudio onEarnPoints={addPoints} />;
+      case AppView.LIVE_VOICE: return <VoiceBuddy onEarnPoints={addPoints} />;
+      case AppView.SHOP: return <Shop points={currentUser.points} ownedItems={currentUser.ownedItems} equippedItems={currentUser.equippedItems} onBuy={buyItem} onEquip={equipItem} />;
+      case AppView.LEADERBOARD: return <Leaderboard currentUser={currentUser} />;
+      default: return <Dashboard setView={setCurrentView} user={currentUser} assignments={assignments} onCompleteAssignment={completeAssignment} />;
+    }
+  };
+
+  return (
+    <div className={`min-h-screen flex flex-col font-['Quicksand'] text-slate-900 ${currentView === AppView.ENTRANCE ? '' : 'bg-[#f0f9ff]'}`}>
+      {currentUser && (
+        <header className="bg-white shadow-sm border-b p-4 flex items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-3">
+            <button 
+              onClick={() => setCurrentView(currentUser.role === 'DIRECTRICE' ? AppView.DIRECTRICE_DASHBOARD : AppView.DASHBOARD)} 
+              className={`w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold text-xl ${currentUser.role === 'DIRECTRICE' ? 'bg-amber-500 shadow-amber-100' : 'bg-blue-600 shadow-blue-100'}`}
+            >
+              {currentUser.role === 'DIRECTRICE' ? <ShieldCheck size={24}/> : <School size={24}/>}
+            </button>
+            <div className="hidden sm:block">
+              <h1 className="text-sm font-bold text-slate-800">École Sainte-Anne Dorval</h1>
+              {currentUser.role === 'STUDENT' && (
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                    <Star size={10} fill="currentColor" /> {currentUser.points} étoiles
+                  </div>
+                </div>
+              )}
+              {currentUser.role === 'DIRECTRICE' && (
+                <span className="text-[10px] font-black text-amber-600 uppercase tracking-widest">Bureau de la Direction</span>
+              )}
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-2">
+            {currentUser.role === 'STUDENT' && (
+              <>
+                <button onClick={() => setCurrentView(AppView.LEADERBOARD)} className={`p-2 rounded-full transition-colors ${currentView === AppView.LEADERBOARD ? 'bg-yellow-100 text-yellow-600' : 'text-slate-400'}`}><Trophy size={20}/></button>
+                <button onClick={() => setCurrentView(AppView.SHOP)} className={`p-2 rounded-full transition-colors ${currentView === AppView.SHOP ? 'bg-purple-100 text-purple-600' : 'text-slate-400'}`}><ShoppingBag size={20}/></button>
+              </>
+            )}
+            <button onClick={handleLogout} className="p-2 text-slate-400 hover:text-red-500 transition-colors"><LogOut size={20}/></button>
+          </div>
+        </header>
+      )}
+
+      <main className="flex-1 overflow-auto">
+        <div className={currentView === AppView.ENTRANCE ? "" : "max-w-4xl mx-auto p-4 md:p-6"}>
+          {renderView()}
+        </div>
+      </main>
+
+      {currentUser?.role === 'STUDENT' && currentView !== AppView.DASHBOARD && currentView !== AppView.LOGIN && currentView !== AppView.ENTRANCE && (
+        <nav className="bg-white border-t p-2 flex justify-around items-center sticky bottom-0 shadow-lg z-20">
+          <button onClick={() => setCurrentView(AppView.VOCABULARY)} className={`p-3 rounded-xl flex flex-col items-center gap-1 ${currentView === AppView.VOCABULARY ? 'text-blue-600' : 'text-slate-400'}`}><BookOpen size={24} /><span className="text-[10px] font-bold">Mots</span></button>
+          <button onClick={() => setCurrentView(AppView.STORYTELLER)} className={`p-3 rounded-xl flex flex-col items-center gap-1 ${currentView === AppView.STORYTELLER ? 'text-blue-600' : 'text-slate-400'}`}><Gamepad2 size={24} /><span className="text-[10px] font-bold">Histoires</span></button>
+          <button onClick={() => setCurrentView(AppView.DASHBOARD)} className={`p-3 rounded-xl flex flex-col items-center gap-1 ${currentView === AppView.DASHBOARD ? 'text-blue-600' : 'text-slate-400'}`}><ClipboardList size={24} /><span className="text-[10px] font-bold">Devoirs</span></button>
+          <button onClick={() => setCurrentView(AppView.LIVE_VOICE)} className={`p-3 rounded-xl flex flex-col items-center gap-1 ${currentView === AppView.LIVE_VOICE ? 'text-blue-600' : 'text-slate-400'}`}><Mic size={24} /><span className="text-[10px] font-bold">Parler</span></button>
+          <button onClick={() => setCurrentView(AppView.CREATIVE)} className={`p-3 rounded-xl flex flex-col items-center gap-1 ${currentView === AppView.CREATIVE ? 'text-blue-600' : 'text-slate-400'}`}><Palette size={24} /><span className="text-[10px] font-bold">Dessin</span></button>
+        </nav>
+      )}
+    </div>
+  );
+};
+
+export default App;
